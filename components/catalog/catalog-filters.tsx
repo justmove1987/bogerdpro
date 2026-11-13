@@ -1,8 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useTransition } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import type { CatalogSearchParams } from "@/lib/catalog/queries";
 import type { Dictionary } from "@/lib/i18n/dictionary";
@@ -125,18 +123,17 @@ export function CatalogFilters({
   actionPath = "/catalog",
   labels,
   showPriceFilter = true,
-  onPendingChange,
+  onFilterChange,
+  isPending = false,
 }: {
   filters: CatalogFiltersData;
   selected: CatalogSearchParams;
   actionPath?: string;
   labels: Dictionary["catalog"];
   showPriceFilter?: boolean;
-  onPendingChange?: (pending: boolean) => void;
+  onFilterChange: (name: string, value: string, checked?: boolean) => void;
+  isPending?: boolean;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
   const priceCount = showPriceFilter ? Number(typeof selected.minPrice === "number") + Number(typeof selected.maxPrice === "number") : 0;
   const totalSelected =
     selectedCount(selected.catalog) +
@@ -149,34 +146,16 @@ export function CatalogFilters({
     selectedCount(selected.attribute) +
     priceCount;
 
-  useEffect(() => {
-    onPendingChange?.(isPending);
-  }, [isPending, onPendingChange]);
-
-  function applyFilters() {
-    if (!formRef.current) return;
-
-    const formData = new FormData(formRef.current);
-    const params = new URLSearchParams();
-
-    for (const [key, value] of formData.entries()) {
-      const stringValue = String(value).trim();
-      if (stringValue) {
-        params.append(key, stringValue);
-      }
-    }
-
-    params.delete("page");
-    const query = params.toString();
-
-    startTransition(() => {
-      router.replace(query ? `${actionPath}?${query}` : actionPath, { scroll: false });
-    });
+  function applyFilters(event: React.ChangeEvent<HTMLFormElement>) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)) return;
+    if (!input.name) return;
+    onFilterChange(input.name, input.value, input instanceof HTMLInputElement && input.type === "checkbox" ? input.checked : undefined);
   }
 
   return (
     <aside className="h-fit rounded-[var(--radius-md)] border border-[#e7e2d8] bg-white p-4">
-      <form ref={formRef} action={actionPath} onChange={applyFilters}>
+      <form action={actionPath} onChange={applyFilters}>
         {selected.q ? <input type="hidden" name="q" value={selected.q} /> : null}
         {selected.sort !== "relevance" ? <input type="hidden" name="sort" value={showPriceFilter || !selected.sort.startsWith("price-") ? selected.sort : "relevance"} /> : null}
         <div className="flex items-center justify-between gap-3">
@@ -205,7 +184,9 @@ export function CatalogFilters({
           </FilterGroup>
 
           <FilterGroup title={labels.category} count={selectedCount(selected.category)}>
-            <div className="max-h-72 overflow-y-auto">{filters.categories.map((category) => (
+            <div className="max-h-[32rem] overflow-y-auto">
+              {selected.category?.filter((slug) => !filters.categories.some((category) => category.slug === slug)).map((slug) => <CheckboxFilter key={slug} name="category" value={slug} label={slug.replace(/-/g, " ")} checked />)}
+              {filters.categories.map((category) => (
               <CheckboxFilter key={category.id} name="category" value={category.slug} label={category.name} count={category._count.products} checked={isSelected(selected.category, category.slug)} />
             ))}</div>
           </FilterGroup>

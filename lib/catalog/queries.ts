@@ -1,4 +1,5 @@
-import { categoryDescendants, categoryPath } from "@/lib/catalog/category-tree";
+import { productFamilies, productFamily, productFamilyLabel } from "@/lib/catalog/product-families";
+import { categoryCatalogGroup, categoryDescendants } from "@/lib/catalog/category-tree";
 import { customerPriceCents, doubledPriceBrandSlugs, withCustomerPrices } from "@/lib/pricing/brand-prices";
 import { prisma } from "@/lib/db/prisma";
 import { unstable_cache } from "next/cache";
@@ -23,6 +24,7 @@ export type CatalogSearchParams = {
   q?: string;
   catalog?: string[];
   category?: string[];
+  categoryProductIds?: string[];
   brand?: string[];
   color?: string[];
   size?: string[];
@@ -221,6 +223,7 @@ function buildProductWhere(filters: CatalogSearchParams, locale: Locale = defaul
     status: "ACTIVE" as const,
     ...visibleProductImageWhere,
     ...(andFilters.length ? { AND: andFilters } : {}),
+    ...(filters.categoryProductIds ? { id: { in: filters.categoryProductIds } } : {}),
     ...(filters.category?.length ? { category: { slug: { in: filters.category } } } : {}),
     ...(filters.brand?.length ? { brand: { slug: { in: filters.brand } } } : {}),
     ...(filters.gender?.length ? { gender: { in: filters.gender } } : {}),
@@ -245,6 +248,7 @@ function buildFacetWhere(filters: CatalogSearchParams, omittedFilter: CatalogFac
       ...filters,
       catalog: omittedFilter === "catalog" ? [] : filters.catalog,
       category: omittedFilter === "category" ? [] : filters.category,
+      categoryProductIds: omittedFilter === "category" ? undefined : filters.categoryProductIds,
       brand: omittedFilter === "brand" ? [] : filters.brand,
       color: omittedFilter === "color" ? [] : filters.color,
       size: omittedFilter === "size" ? [] : filters.size,
@@ -267,11 +271,21 @@ function productOrderBy(sort: CatalogSearchParams["sort"]) {
   return [{ isFeatured: "desc" as const }, { createdAt: "desc" as const }];
 }
 
+const getProductFamilyIndex = unstable_cache(async () => {
+  const products = await prisma.product.findMany({ select: {
+    id: true, categoryId: true, name: true, description: true, specifications: true, category: { select: { name: true } },
+  } });
+  const categories = await prisma.category.findMany();
+  return products.map((product) => ({ id: product.id, categoryId: product.categoryId, family: productFamily({ ...product, manualCategory: Boolean(categoryCatalogGroup(categories, product.categoryId)) }) }));
+}, ["product-family-index-v1"], { revalidate: CATALOG_CACHE_SECONDS, tags: ["catalog"] });
+
 async function expandCategoryFilters(filters: CatalogSearchParams): Promise<CatalogSearchParams> {
   if (!filters.category?.length) return filters;
-  const categories = await prisma.category.findMany();
+  const [categories, products] = await Promise.all([prisma.category.findMany(), getProductFamilyIndex()]);
   const ids = new Set(categories.filter((category) => filters.category?.includes(category.slug)).flatMap((category) => [...categoryDescendants(categories, category.id)]));
-  return { ...filters, category: [...new Set([...filters.category, ...categories.filter((category) => ids.has(category.id)).map((category) => category.slug)])] };
+  return { ...filters, category: undefined, categoryProductIds: products.filter((product) =>
+    (product.categoryId && ids.has(product.categoryId)) || filters.category?.includes(product.family)
+  ).map((product) => product.id) };
 }
 
 async function getCatalogProductsUncached(filters: CatalogSearchParams, locale: Locale = defaultLocale) {
@@ -340,7 +354,7 @@ async function getCatalogProductsUncached(filters: CatalogSearchParams, locale: 
   };
 }
 
-const getCatalogProductsCached = unstable_cache(getCatalogProductsUncached, ["catalog-products-v6-sector-rules"], {
+const getCatalogProductsCached = unstable_cache(getCatalogProductsUncached, ["catalog-products-v7-product-families"], {
   revalidate: CATALOG_CACHE_SECONDS,
   tags: ["catalog"],
 });
@@ -367,7 +381,7 @@ async function getCatalogFiltersForSearchUncached(filters: CatalogSearchParams, 
   const attributeFacetWhere = buildFacetWhere(filters, "attribute", locale);
 
   const [
-    categories,
+    familyProducts,
     brands,
     colors,
     sizes,
@@ -376,17 +390,7 @@ async function getCatalogFiltersForSearchUncached(filters: CatalogSearchParams, 
     attributes,
     catalogGroupCounts,
   ] = await Promise.all([
-    prisma.category.findMany({
-      orderBy: [{ parentId: "asc" }, { name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        parentId: true,
-        translations: { where: { locale }, take: 1, select: { name: true, description: true } },
-        _count: { select: { products: { where: categoryFacetWhere } } },
-      },
-    }),
+    prisma.product.findMany({ where: categoryFacetWhere, select: { id: true } }),
     prisma.brand.findMany({
       orderBy: { name: "asc" },
       select: {
@@ -446,7 +450,10 @@ async function getCatalogFiltersForSearchUncached(filters: CatalogSearchParams, 
     }),
   ]);
 
-  const localizedCategories = categories.map(localizeCategory);
+  const familyIndex = await getProductFamilyIndex();
+  const visibleIds = new Set(familyProducts.map((product) => product.id));
+  const familyCounts = new Map<string, number>();
+  for (const product of familyIndex) { if (visibleIds.has(product.id)) familyCounts.set(product.family, (familyCounts.get(product.family) ?? 0) + 1); }
   return {
     catalogGroups: catalogGroupKeys
       .map((key) => ({
@@ -454,10 +461,10 @@ async function getCatalogFiltersForSearchUncached(filters: CatalogSearchParams, 
         count: catalogGroupCounts.find((item) => item.group === key)?._count._all ?? 0,
       }))
       .filter((group) => group.count > 0),
-    categories: categories.map((category) => {
-      const descendants = categoryDescendants(categories, category.id);
-      return { ...localizeCategory(category), name: categoryPath(localizedCategories, category.id), _count: { products: categories.filter((item) => descendants.has(item.id)).reduce((sum, item) => sum + item._count.products, 0) } };
-    }).filter((category) => category._count.products > 0),
+    categories: productFamilies.map((family) => ({
+      id: family.slug, slug: family.slug, name: productFamilyLabel(family.slug, locale), parentId: null,
+      _count: { products: familyCounts.get(family.slug) ?? 0 },
+    })).filter((family) => family._count.products > 0),
     brands: brands.filter((brand) => brand._count.products > 0).map(localizeBrand),
     colors: colorGroupKeys.filter((key) => colors.some((item) => item.colorGroup === key)),
     sizes: sizeGroupKeys.filter((key) => sizes.some((item) => item.sizeGroup === key)),
@@ -472,7 +479,7 @@ async function getCatalogFiltersForSearchUncached(filters: CatalogSearchParams, 
   };
 }
 
-const getCatalogFiltersForSearchCached = unstable_cache(getCatalogFiltersForSearchUncached, ["catalog-filters-v4-sector-rules"], {
+const getCatalogFiltersForSearchCached = unstable_cache(getCatalogFiltersForSearchUncached, ["catalog-filters-v5-product-families"], {
   revalidate: CATALOG_CACHE_SECONDS,
   tags: ["catalog"],
 });

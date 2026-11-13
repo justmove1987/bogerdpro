@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { updateFilterQuery } from "@/lib/catalog/filter-query";
 import { CatalogFilters } from "@/components/catalog/catalog-filters";
 import type { CatalogFiltersData } from "@/components/catalog/catalog-filters";
 import { VisualSearch } from "@/components/catalog/visual-search";
@@ -23,13 +25,23 @@ type ProductBrowserFrameProps = {
 };
 
 export function ProductBrowserFrame({ filters, selected, searchParams, actionPath, resultLabel, showPriceControls = true, labels, children }: ProductBrowserFrameProps) {
-  const [isUpdating, setIsUpdating] = useState(false);
+  const router = useRouter();
+  const currentParams = useSearchParams();
+  const queryFromUrl = currentParams.toString();
+  const pendingQuery = useRef(queryFromUrl);
+  const [isUpdating, startTransition] = useTransition();
+  useEffect(() => { pendingQuery.current = queryFromUrl; }, [queryFromUrl]);
+  function changeFilter(name: string, value: string, checked?: boolean) {
+    const query = updateFilterQuery(pendingQuery.current, name, value, checked);
+    pendingQuery.current = query;
+    startTransition(() => router.replace(query ? `${actionPath}?${query}#products` : `${actionPath}#products`, { scroll: false }));
+  }
 
   return (
     <div className="grid gap-8 lg:grid-cols-[300px_1fr]">
-      <CatalogFilters filters={filters} selected={selected} actionPath={actionPath} labels={labels.catalog} showPriceFilter={showPriceControls} onPendingChange={setIsUpdating} />
+      <CatalogFilters key={JSON.stringify(selected)} filters={filters} selected={selected} actionPath={actionPath} labels={labels.catalog} showPriceFilter={showPriceControls} onFilterChange={changeFilter} isPending={isUpdating} />
       <section id="products" className="scroll-mt-24">
-        <VisualSearch defaultValue={selected.q} actionPath={actionPath} labels={labels.search} />
+        <VisualSearch defaultValue={selected.q} actionPath={actionPath} labels={labels.search} onFilterChange={changeFilter} isPending={isUpdating} />
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-[#62615d]">
           <p className="text-sm text-[#62615d]">{resultLabel}</p>
           <form action={actionPath} className="flex items-center gap-2">
@@ -39,13 +51,13 @@ export function ProductBrowserFrame({ filters, selected, searchParams, actionPat
               const values = Array.isArray(value) ? value : [value];
               return values.map((item) => <input key={`${key}-${item}`} type="hidden" name={key} value={item} />);
             })}
-            <select className="premium-focus h-10 rounded-[var(--radius-sm)] border border-[#d8d1c5] bg-white px-3 text-sm" name="sort" defaultValue={selected.sort} aria-label={labels.catalog.sortLabel}>
+            <select disabled={isUpdating} className="premium-focus h-10 rounded-[var(--radius-sm)] border border-[#d8d1c5] bg-white px-3 text-sm" name="sort" defaultValue={selected.sort} aria-label={labels.catalog.sortLabel}>
               <option value="relevance">{labels.catalog.relevance}</option>
               {showPriceControls ? <option value="price-asc">{labels.catalog.priceAsc}</option> : null}
               {showPriceControls ? <option value="price-desc">{labels.catalog.priceDesc}</option> : null}
               <option value="newest">{labels.catalog.newest}</option>
             </select>
-            <button className="premium-focus h-10 rounded-[var(--radius-sm)] bg-[#151515] px-3 text-sm font-semibold text-white transition hover:bg-black" type="submit">
+            <button disabled={isUpdating} className="premium-focus h-10 rounded-[var(--radius-sm)] bg-[#151515] px-3 text-sm font-semibold text-white transition hover:bg-black" type="submit">
               {labels.catalog.apply}
             </button>
           </form>

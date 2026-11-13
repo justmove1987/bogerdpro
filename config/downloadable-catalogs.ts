@@ -26,6 +26,15 @@ type SectionText = {
   paragraphs: string[];
 };
 
+const healingHandsCatalog: DownloadableCatalog = {
+  brand: "Healing Hands",
+  title: "Catálogo Healing Hands EU 2026",
+  image: "/images/catalogs/healing-hands-eu-2026.jpg",
+  imageAlt: "Portada del catálogo europeo Healing Hands de febrero de 2026",
+  imageMode: "contain",
+  href: "/catalogs/healing-hands-eu-febrero-2026.pdf",
+};
+
 export const downloadableCatalogSections: DownloadableCatalogSection[] = [
   {
     slug: "catalogos-generales",
@@ -38,6 +47,7 @@ export const downloadableCatalogSections: DownloadableCatalogSection[] = [
       "El objetivo es facilitar una primera selección rápida por marca, estilo y uso, manteniendo una experiencia clara para equipos de compras, responsables de imagen corporativa y empresas que necesitan vestir a sus equipos con coherencia.",
     ],
     catalogs: [
+      healingHandsCatalog,
       {
         brand: "Clique",
         title: "Catálogo Clique",
@@ -503,6 +513,7 @@ export const downloadableCatalogSections: DownloadableCatalogSection[] = [
       "Además, personalizamos las prendas con el logotipo de tu empresa para reforzar la identidad de marca y ofrecer una imagen uniforme, cercana y profesional ante clientes, pacientes o usuarios.",
     ],
     catalogs: [
+      healingHandsCatalog,
       {
         brand: "Gary's",
         title: "Catálogo Gary's",

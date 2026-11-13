@@ -8,7 +8,7 @@ import { ProductBrowser } from "@/components/catalog/product-browser";
 import { Reveal } from "@/components/motion/reveal";
 import { getSiteContent } from "@/config/site-content";
 import { authOptions } from "@/lib/auth/options";
-import { getCatalogFilters, getCatalogProducts, parseCatalogSearchParams } from "@/lib/catalog/queries";
+import { getCatalogFiltersForSearch, getCatalogProducts, parseCatalogSearchParams } from "@/lib/catalog/queries";
 import { getCurrentDictionary, getCurrentLocale } from "@/lib/i18n/locale";
 import { getCurrentUserBrandDiscounts } from "@/lib/pricing/discounts";
 import { absoluteUrl, defaultSeo, openGraphLocales, seoDescriptions, siteName } from "@/lib/seo/site";
@@ -74,7 +74,7 @@ async function HomeProductSection({
   showPrices: boolean;
 }) {
   const [filters, catalog, discounts] = await Promise.all([
-    getCatalogFilters(locale),
+    getCatalogFiltersForSearch(selected, locale),
     getCatalogProducts(selected, locale),
     getCurrentUserBrandDiscounts(),
   ]);
