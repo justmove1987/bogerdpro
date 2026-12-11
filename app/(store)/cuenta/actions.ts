@@ -1,5 +1,8 @@
 "use server";
 
+import { Prisma } from "@/generated/prisma/client";
+import { parseShippingForm } from "@/lib/account/shipping";
+import { normalizeCountry } from "@/lib/account/countries";
 import bcrypt from "bcryptjs";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
@@ -32,19 +35,6 @@ const billingSchema = z.object({
   lastName: z.string().trim().max(120, "Los apellidos son demasiado largos.").optional(),
   companyName: z.string().trim().max(160, "La empresa es demasiado larga.").optional(),
   taxId: z.string().trim().max(40, "El NIF/CIF es demasiado largo.").optional(),
-  phone: z.string().trim().max(40, "El teléfono es demasiado largo.").optional(),
-  addressLine1: z.string().trim().max(180, "La dirección es demasiado larga.").optional(),
-  addressLine2: z.string().trim().max(180, "La dirección adicional es demasiado larga.").optional(),
-  postalCode: z.string().trim().max(20, "El código postal es demasiado largo.").optional(),
-  city: z.string().trim().max(100, "La ciudad es demasiado larga.").optional(),
-  province: z.string().trim().max(100, "La provincia es demasiado larga.").optional(),
-  country: z.string().trim().max(80, "El país es demasiado largo.").optional(),
-});
-
-const shippingSchema = z.object({
-  sameAsBilling: z.boolean(),
-  contactName: z.string().trim().max(140, "El contacto es demasiado largo.").optional(),
-  companyName: z.string().trim().max(160, "La empresa es demasiado larga.").optional(),
   phone: z.string().trim().max(40, "El teléfono es demasiado largo.").optional(),
   addressLine1: z.string().trim().max(180, "La dirección es demasiado larga.").optional(),
   addressLine2: z.string().trim().max(180, "La dirección adicional es demasiado larga.").optional(),
@@ -102,7 +92,11 @@ export async function updateAccountProfile(_state: AccountActionState, formData:
       select: { id: true },
     });
 
-    if (existingEmail) {
+    const existingCustomerEmail = await prisma.customer.findFirst({
+      where: { email: parsed.data.email, OR: [{ userId: null }, { userId: { not: user.id } }] },
+      select: { id: true },
+    });
+    if (existingEmail || existingCustomerEmail) {
       return { ok: false, message: labels.emailExists };
     }
 
@@ -200,7 +194,7 @@ export async function updateBillingData(_state: AccountActionState, formData: Fo
       postalCode: emptyToNull(parsed.data.postalCode),
       city: emptyToNull(parsed.data.city),
       province: emptyToNull(parsed.data.province),
-      country: emptyToNull(parsed.data.country) ?? "España",
+      country: normalizeCountry(parsed.data.country),
     };
 
     await prisma.customer.upsert({
@@ -238,55 +232,23 @@ export async function updateShippingData(_state: AccountActionState, formData: F
   try {
     const labels = (await getCurrentDictionary()).account.actions;
     const user = await getCurrentUser();
-    const parsed = shippingSchema.safeParse({
-      sameAsBilling: formData.get("sameAsBilling") === "on",
-      contactName: formData.get("contactName"),
-      companyName: formData.get("companyName"),
-      phone: formData.get("phone"),
-      addressLine1: formData.get("addressLine1"),
-      addressLine2: formData.get("addressLine2"),
-      postalCode: formData.get("postalCode"),
-      city: formData.get("city"),
-      province: formData.get("province"),
-      country: formData.get("country"),
-    });
+    const parsed = parseShippingForm(formData);
 
     if (!parsed.success) {
       return { ok: false, message: firstFormError(parsed.error) };
     }
 
-    const customer = await prisma.customer.findUnique({
-      where: { userId: user.id },
-      select: { billingAddress: true, firstName: true, lastName: true, companyName: true, phone: true },
-    });
-
-    const billingAddress = customer?.billingAddress && typeof customer.billingAddress === "object" && !Array.isArray(customer.billingAddress)
-      ? customer.billingAddress as Record<string, unknown>
-      : {};
-
-    const shippingAddress = parsed.data.sameAsBilling
-      ? {
-          contactName: [customer?.firstName, customer?.lastName].filter(Boolean).join(" ") || null,
-          companyName: customer?.companyName ?? null,
-          phone: customer?.phone ?? null,
-          addressLine1: typeof billingAddress.addressLine1 === "string" ? billingAddress.addressLine1 : null,
-          addressLine2: typeof billingAddress.addressLine2 === "string" ? billingAddress.addressLine2 : null,
-          postalCode: typeof billingAddress.postalCode === "string" ? billingAddress.postalCode : null,
-          city: typeof billingAddress.city === "string" ? billingAddress.city : null,
-          province: typeof billingAddress.province === "string" ? billingAddress.province : null,
-          country: typeof billingAddress.country === "string" ? billingAddress.country : "España",
-        }
-      : {
-          contactName: emptyToNull(parsed.data.contactName),
-          companyName: emptyToNull(parsed.data.companyName),
-          phone: emptyToNull(parsed.data.phone),
-          addressLine1: emptyToNull(parsed.data.addressLine1),
-          addressLine2: emptyToNull(parsed.data.addressLine2),
-          postalCode: emptyToNull(parsed.data.postalCode),
-          city: emptyToNull(parsed.data.city),
-          province: emptyToNull(parsed.data.province),
-          country: emptyToNull(parsed.data.country) ?? "España",
-        };
+    const shippingAddress = parsed.data.sameAsBilling ? Prisma.DbNull : {
+      contactName: emptyToNull(parsed.data.contactName),
+      companyName: emptyToNull(parsed.data.companyName),
+      phone: emptyToNull(parsed.data.phone),
+      addressLine1: emptyToNull(parsed.data.addressLine1),
+      addressLine2: emptyToNull(parsed.data.addressLine2),
+      postalCode: emptyToNull(parsed.data.postalCode),
+      city: emptyToNull(parsed.data.city),
+      province: emptyToNull(parsed.data.province),
+      country: normalizeCountry(parsed.data.country),
+    };
 
     await prisma.customer.upsert({
       where: { userId: user.id },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { countryOptions, normalizeCountry } from "@/lib/account/countries";
 import { Building2, LoaderCircle, Save, ShieldCheck, Truck } from "lucide-react";
 import type { AccountActionState } from "@/app/(store)/cuenta/actions";
 import { updateAccountPassword, updateAccountProfile, updateBillingData, updateShippingData } from "@/app/(store)/cuenta/actions";
@@ -41,7 +42,6 @@ type AccountSettingsFormsProps = {
 };
 
 const initialState: AccountActionState = { ok: false, message: "" };
-const countryOptions = ["España", "Países Bajos", "Francia", "Portugal", "Andorra", "Bélgica", "Alemania", "Italia"] as const;
 const spanishProvinces = [
   { name: "A Coruña", prefix: "15" },
   { name: "Albacete", prefix: "02" },
@@ -97,12 +97,7 @@ const spanishProvinces = [
   { name: "Zaragoza", prefix: "50" },
 ];
 
-function normalizeCountry(country: string) {
-  const value = country.trim().toLowerCase();
-  if (!value) return "España";
-  if (value === "holanda" || value === "netherlands" || value === "nederland") return "Países Bajos";
-  return countryOptions.find((item) => item.toLowerCase() === value) ?? country;
-}
+
 
 type AccountSettingsLabels = {
   saving: string;
@@ -178,15 +173,18 @@ function SubmitButton({ pendingLabel, children, isPending }: { pendingLabel: str
   );
 }
 
-function TextInput({ id, name, label, defaultValue, autoComplete, required = false, disabled = false }: { id: string; name: string; label: string; defaultValue?: string; autoComplete?: string; required?: boolean; disabled?: boolean }) {
+function TextInput({ id, name, label, defaultValue, value, onChange, autoComplete, required = false, disabled = false }: { id: string; name: string; label: string; defaultValue?: string; value?: string; onChange?: (value: string) => void; autoComplete?: string; required?: boolean; disabled?: boolean }) {
   return (
     <label className="block text-sm font-medium" htmlFor={id}>
       {label}
       <input
+        key={disabled ? `${id}:${defaultValue}` : id}
         id={id}
         name={name}
         type="text"
-        defaultValue={defaultValue}
+        defaultValue={value === undefined ? defaultValue : undefined}
+        value={value}
+        onChange={onChange ? (event) => onChange(event.target.value) : undefined}
         autoComplete={autoComplete}
         required={required}
         disabled={disabled}
@@ -221,7 +219,7 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
             </div>
           </div>
 
-          <form action={profileAction} className="mt-6">
+          <form onReset={(event) => event.preventDefault()} action={profileAction} className="mt-6">
             <TextInput id="account-name" name="name" label={labels.name} defaultValue={name} autoComplete="name" required />
 
             <label className="mt-4 block text-sm font-medium" htmlFor="account-email">
@@ -290,7 +288,7 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
           </div>
         </div>
 
-        <form action={billingAction} className="mt-6">
+        <form onReset={(event) => event.preventDefault()} action={billingAction} className="mt-6">
           <div className="grid gap-4 md:grid-cols-2">
             <TextInput id="billing-first-name" name="firstName" label={labels.fiscalName} defaultValue={billing.firstName} autoComplete="given-name" />
             <TextInput id="billing-last-name" name="lastName" label={labels.lastName} defaultValue={billing.lastName} autoComplete="family-name" />
@@ -327,7 +325,7 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
                 value={billingPostalCode}
                 onChange={(event) => setBillingPostalCode(event.target.value)}
                 autoComplete="postal-code"
-                inputMode="numeric"
+                inputMode={billingCountry === "España" ? "numeric" : "text"}
                 className="premium-focus mt-2 h-11 w-full rounded-[var(--radius-sm)] border border-[#d8d1c5] px-3 text-sm"
               />
               {billingPostalWarning ? <span className="mt-2 block text-xs font-medium text-amber-700">{billingPostalWarning}</span> : null}
@@ -351,7 +349,7 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
                 </select>
               </label>
             ) : (
-              <TextInput id="billing-province" name="province" label={labels.provinceRegion} defaultValue={billing.province} autoComplete="address-level1" />
+              <TextInput id="billing-province" name="province" label={labels.provinceRegion} value={billingProvince} onChange={setBillingProvince} autoComplete="address-level1" />
             )}
           </div>
 
@@ -373,7 +371,7 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
           </div>
         </div>
 
-        <form action={shippingAction} className="mt-6">
+        <form onReset={(event) => event.preventDefault()} action={shippingAction} className="mt-6">
           <label className="inline-flex cursor-pointer items-center gap-3 rounded-[var(--radius-sm)] border border-[#d8d1c5] bg-[#f7f5f0] px-3 py-2 text-sm font-semibold">
             <input
               name="sameAsBilling"
@@ -386,15 +384,15 @@ export function AccountSettingsForms({ name, email, billing, shipping, shippingS
           </label>
 
           <div className="mt-5 grid gap-4 md:grid-cols-2">
-            <TextInput id="shipping-contact-name" name="contactName" label={labels.contactName} defaultValue={shipping.contactName} autoComplete="name" disabled={sameAsBilling} />
-            <TextInput id="shipping-company" name="companyName" label={labels.recipientCompany} defaultValue={shipping.companyName} autoComplete="organization" disabled={sameAsBilling} />
-            <TextInput id="shipping-phone" name="phone" label={labels.shippingPhone} defaultValue={shipping.phone} autoComplete="tel" disabled={sameAsBilling} />
-            <TextInput id="shipping-country" name="country" label={labels.country} defaultValue={shipping.country || "España"} autoComplete="country-name" disabled={sameAsBilling} />
-            <TextInput id="shipping-address-1" name="addressLine1" label={labels.shippingAddress} defaultValue={shipping.addressLine1} autoComplete="shipping address-line1" disabled={sameAsBilling} />
-            <TextInput id="shipping-address-2" name="addressLine2" label={labels.address2} defaultValue={shipping.addressLine2} autoComplete="shipping address-line2" disabled={sameAsBilling} />
-            <TextInput id="shipping-postal-code" name="postalCode" label={labels.postalCode} defaultValue={shipping.postalCode} autoComplete="shipping postal-code" disabled={sameAsBilling} />
-            <TextInput id="shipping-city" name="city" label={labels.city} defaultValue={shipping.city} autoComplete="shipping address-level2" disabled={sameAsBilling} />
-            <TextInput id="shipping-province" name="province" label={labels.province} defaultValue={shipping.province} autoComplete="shipping address-level1" disabled={sameAsBilling} />
+            <TextInput id="shipping-contact-name" name="contactName" label={labels.contactName} defaultValue={sameAsBilling ? [billing.firstName, billing.lastName].filter(Boolean).join(" ") : shipping.contactName} autoComplete="name" disabled={sameAsBilling} />
+            <TextInput id="shipping-company" name="companyName" label={labels.recipientCompany} defaultValue={sameAsBilling ? billing.companyName : shipping.companyName} autoComplete="organization" disabled={sameAsBilling} />
+            <TextInput id="shipping-phone" name="phone" label={labels.shippingPhone} defaultValue={sameAsBilling ? billing.phone : shipping.phone} autoComplete="tel" disabled={sameAsBilling} />
+            <TextInput id="shipping-country" name="country" label={labels.country} defaultValue={sameAsBilling ? billingCountry : normalizeCountry(shipping.country)} autoComplete="country-name" disabled={sameAsBilling} />
+            <TextInput id="shipping-address-1" name="addressLine1" label={labels.shippingAddress} defaultValue={sameAsBilling ? billing.addressLine1 : shipping.addressLine1} autoComplete="shipping address-line1" disabled={sameAsBilling} />
+            <TextInput id="shipping-address-2" name="addressLine2" label={labels.address2} defaultValue={sameAsBilling ? billing.addressLine2 : shipping.addressLine2} autoComplete="shipping address-line2" disabled={sameAsBilling} />
+            <TextInput id="shipping-postal-code" name="postalCode" label={labels.postalCode} defaultValue={sameAsBilling ? billingPostalCode : shipping.postalCode} autoComplete="shipping postal-code" disabled={sameAsBilling} />
+            <TextInput id="shipping-city" name="city" label={labels.city} defaultValue={sameAsBilling ? billing.city : shipping.city} autoComplete="shipping address-level2" disabled={sameAsBilling} />
+            <TextInput id="shipping-province" name="province" label={labels.province} defaultValue={sameAsBilling ? billingProvince : shipping.province} autoComplete="shipping address-level1" disabled={sameAsBilling} />
           </div>
 
           <FormMessage state={shippingState} />
