@@ -40,7 +40,7 @@ export default async function AdminOrdersPage() {
                       {order.orderNumber}
                     </Link>
                     <p className="mt-1 text-xs font-normal text-[#62615d]">{order.createdAt.toLocaleDateString("es-ES")}</p>
-                    {isQuoteRequest ? <p className="mt-1 text-xs font-semibold text-[var(--accent)]">Solicitud B2B</p> : null}
+                    {isQuoteRequest ? <p className="mt-1 text-xs font-semibold text-[var(--accent)]">Pedido sin pago</p> : null}
                   </td>
                   <td className="px-4 py-3 text-[#62615d]">
                     <p className="font-medium text-[#151515]">{order.customerName ?? order.customer?.companyName ?? "Cliente"}</p>

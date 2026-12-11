@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, FileText, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowRight, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { useCart } from "@/components/cart/cart-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ImageWithFallback } from "@/components/ui/image-with-fallback";
@@ -25,39 +25,7 @@ type CartViewProps = {
 export function CartView({ canCheckout, labels }: CartViewProps) {
   const { items, subtotalCents, totalCents, updateQuantity, removeItem, clearCart } = useCart();
   const [error, setError] = useState("");
-  const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
-
-  async function checkout() {
-    setError("");
-
-    if (!canCheckout) {
-      setError(labels.loginRequiredText);
-      return;
-    }
-
-    setIsCheckingOut(true);
-
-    try {
-      const checkoutResponse = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cartPayload(items)),
-      });
-      const checkoutResult = await checkoutResponse.json();
-
-      if (!checkoutResponse.ok || !checkoutResult.url) {
-        setError(checkoutResult.error ?? labels.checkoutError);
-        return;
-      }
-
-      window.location.href = checkoutResult.url;
-    } catch {
-      setError(labels.checkoutConnectError);
-    } finally {
-      setIsCheckingOut(false);
-    }
-  }
 
   async function requestQuote() {
     setError("");
@@ -96,7 +64,7 @@ export function CartView({ canCheckout, labels }: CartViewProps) {
     );
   }
 
-  const isBusy = isCheckingOut || isRequestingQuote;
+  const isBusy = isRequestingQuote;
 
   return (
     <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_380px]">
@@ -192,12 +160,12 @@ export function CartView({ canCheckout, labels }: CartViewProps) {
           {canCheckout ? (
             <button
               type="button"
-              onClick={checkout}
+              onClick={requestQuote}
               disabled={isBusy}
               className="premium-focus mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] bg-[#151515] px-5 text-sm font-semibold text-white transition hover:bg-black disabled:opacity-50"
               style={{ color: "#ffffff" }}
             >
-              <span style={{ color: "#ffffff" }}>{isCheckingOut ? labels.redirecting : labels.pay}</span>
+              <span style={{ color: "#ffffff" }}>{isRequestingQuote ? labels.requestingQuote : labels.requestQuote}</span>
               <ArrowRight size={17} color="#ffffff" />
             </button>
           ) : (
@@ -210,22 +178,7 @@ export function CartView({ canCheckout, labels }: CartViewProps) {
               <ArrowRight size={17} color="#ffffff" />
             </Link>
           )}
-          {canCheckout ? (
-            <>
-              <button
-                type="button"
-                onClick={requestQuote}
-                disabled={isBusy}
-                className="premium-focus mt-3 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] border border-[#d8d1c5] bg-white px-5 text-sm font-semibold text-[#151515] transition hover:-translate-y-0.5 hover:border-[var(--accent)] disabled:opacity-50"
-              >
-                <FileText size={17} />
-                {isRequestingQuote ? labels.requestingQuote : labels.requestQuote}
-              </button>
-              <p className="mt-3 text-xs leading-5 text-[#62615d]">
-                {labels.quoteText}
-              </p>
-            </>
-          ) : null}
+          {canCheckout ? <p className="mt-3 text-xs leading-5 text-[#62615d]">{labels.quoteText}</p> : null}
           <button type="button" onClick={clearCart} className="mt-4 inline-flex w-full justify-center text-sm font-semibold text-[#62615d] hover:text-red-600">
             {labels.clear}
           </button>

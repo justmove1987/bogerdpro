@@ -12,13 +12,15 @@ const quoteRequestSchema = z.object({
   items: z.array(
     z.object({
       variantId: z.string().min(1),
-      quantity: z.number().int().positive(),
+      quantity: z.number().int().positive().max(99),
     }),
   ).min(1),
 });
 
 export async function POST(request: Request) {
-  const body = quoteRequestSchema.parse(await request.json());
+  const parsed = quoteRequestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "El carrito no es válido." }, { status: 400 });
+  const body = parsed.data;
   const session = await getServerSession(authOptions);
 
   if (!session?.user?.id) {
@@ -41,11 +43,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Inicia sesión o indica un email para enviar la solicitud." }, { status: 401 });
   }
 
+  const customer = await prisma.customer.findUnique({ where: { userId: session.user.id } });
   const order = await prisma.order.create({
     data: {
       orderNumber: createOrderNumber(),
       userId: session.user.id,
       email: customerEmail,
+      customerId: customer?.id,
+      customerPhone: customer?.phone,
+      customerCompany: customer?.companyName,
+      customerTaxId: customer?.taxId,
+      billingAddress: customer?.billingAddress ?? undefined,
+      shippingAddress: customer?.shippingAddress ?? customer?.billingAddress ?? undefined,
       customerName: session.user.name ?? null,
       status: "PENDING",
       paymentStatus: "PENDING",
@@ -71,7 +80,16 @@ export async function POST(request: Request) {
     include: { items: true },
   });
 
-  await sendQuoteRequestEmails(order);
-
-  return NextResponse.json({ orderId: order.id, orderNumber: order.orderNumber });
+  let notificationSent = false;
+  try {
+    const notification = await sendQuoteRequestEmails(order);
+    notificationSent = Boolean(notification?.id && notification.id !== "dry-run");
+  } catch (error) {
+    // The order already exists. Do not lose it or invite duplicate resubmissions if email fails.
+    console.error("[order-notification]", order.orderNumber, error instanceof Error ? error.message : "Email failed");
+  }
+  return NextResponse.json({
+    orderId: order.id, orderNumber: order.orderNumber, notificationSent,
+    url: `/checkout/solicitud?order=${encodeURIComponent(order.orderNumber)}`,
+  });
 }

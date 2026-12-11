@@ -54,7 +54,7 @@ export default async function AdminOrderDetailPage({ params }: AdminOrderDetailP
 
       {isQuoteRequest ? (
         <div className="mt-5 rounded-[var(--radius-md)] border border-[#bcd7f2] bg-[#eef6ff] p-4 text-sm leading-6 text-[#1f4d7a]">
-          Esta comanda se ha generado como solicitud B2B. Revisa descuentos, disponibilidad y condiciones especiales antes de confirmarla o solicitar el pago al cliente.
+          Este pedido está pendiente de revisión y no se ha cobrado por la web. Revisa disponibilidad, transporte y condiciones antes de confirmarlo con el cliente.
         </div>
       ) : null}
 
